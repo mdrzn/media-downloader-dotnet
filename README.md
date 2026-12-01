@@ -3,7 +3,7 @@
 A small Windows tray app that downloads video and audio from YouTube, Twitch, Kick, SoundCloud and [hundreds of other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), follows streamers to grab their new VODs automatically, and adds subtitles with Whisper — all on your own PC.
 
 ![Platform](https://img.shields.io/badge/platform-Windows_10%2F11-blue.svg)
-![License](https://img.shields.io/badge/license-MIT-green.svg)
+![License](https://img.shields.io/badge/license-GPLv3-blue.svg)
 ![Version](https://img.shields.io/badge/version-1.1.0-orange.svg)
 
 <table>
@@ -97,4 +97,4 @@ Download only what you have the right to: respect each site's terms and the crea
 
 ## 📄 License
 
-MIT — made by [mdrzn](https://github.com/mdrzn). See also [Windows Screenshot Uploader](https://github.com/mdrzn/windows-screenshot-uploader).
+GPL-3.0-or-later — made by [mdrzn](https://github.com/mdrzn). See also [Windows Screenshot Uploader](https://github.com/mdrzn/windows-screenshot-uploader).
