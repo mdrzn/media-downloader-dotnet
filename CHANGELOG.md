@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-28
+
+- Choose Claude Code, Codex, OpenRouter or a compatible HTTP API for topic chapters in Settings.
+- Select a model per provider, browse the OpenRouter catalog and store keys in Windows Credential Manager.
+- Cancel CLI work even while streaming long transcripts to WSL.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

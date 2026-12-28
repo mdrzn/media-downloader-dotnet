@@ -148,7 +148,7 @@ sealed class DownloadForm : Form
 }
 
 // ================================================================ impostazioni
-sealed class SettingsForm : Form
+sealed partial class SettingsForm : Form
 {
     readonly TrayApp app;
     readonly ChannelWatcher watcher;
@@ -169,7 +169,7 @@ sealed class SettingsForm : Form
     readonly ListView list = new() { View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, Dock = DockStyle.Fill, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly CheckBox manualChapters = new()
     {
-        Text = L("Send transcripts to Claude for chapters on manual Twitch and Kick downloads"),
+        Text = L("Generate chapters for manual Twitch and Kick downloads using the selected provider"),
         AutoSize = true, MaximumSize = new Size(560, 0)
     };
     readonly NumericUpDown interval = new() { Minimum = 5, Maximum = 1440, Width = 70 };
@@ -203,11 +203,12 @@ sealed class SettingsForm : Form
         tabs.TabPages.Add(GeneralTab());
         tabs.TabPages.Add(ChannelsTab());
         tabs.TabPages.Add(TranscriptionTab());
+        tabs.TabPages.Add(ChaptersTab());
         var save = new Button { Text = L("Save"), AutoSize = true };
         var cancel = new Button { Text = L("Cancel"), AutoSize = true };
         var about = new LinkLabel { Text = $"Media Downloader {TrayApp.Version} · made by mdrzn · GitHub", AutoSize = true, Anchor = AnchorStyles.Left, LinkColor = SystemColors.HotTrack, Margin = new Padding(0, 16, 0, 0) };
         about.LinkArea = new LinkArea(about.Text.Length - 6, 6);
-        about.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo("https://github.com/mdrzn/media-downloader") { UseShellExecute = true });
+        about.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo("https://github.com/mdrzn/media-downloader-dotnet") { UseShellExecute = true });
         var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2 };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -499,6 +500,7 @@ sealed class SettingsForm : Form
             return false;
         }
         var s = Store.Settings;
+        if (!SaveChapters(s)) return false;
         s.StreamFolder = streamFolder.Text.Trim();
         s.OtherFolder = otherFolder.Text.Trim();
         s.StreamTemplate = streamTemplate.Text.Trim() == "" ? new Settings().StreamTemplate : streamTemplate.Text.Trim();
@@ -538,7 +540,7 @@ sealed class ChannelForm : Form
     readonly RadioButton video = new() { Text = L("Video"), AutoSize = true, Checked = true };
     readonly RadioButton audio = new() { Text = L("Audio only"), AutoSize = true };
     readonly CheckBox transcribe = new() { Text = L("Add subtitles"), AutoSize = true, Checked = true };
-    readonly CheckBox chapters = new() { Text = L("Send the transcript to Claude to replace the video chapters"), AutoSize = true };
+    readonly CheckBox chapters = new() { Text = L("Send transcripts to the selected chapter provider"), AutoSize = true };
     readonly CheckBox enabled = new() { Text = L("Check this channel"), AutoSize = true, Checked = true };
     readonly Label error = new() { AutoSize = true, ForeColor = Ui.Bad };
     public Channel? Result;

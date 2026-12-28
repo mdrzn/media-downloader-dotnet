@@ -15,7 +15,7 @@ sealed class Channel
     public string Folder { get; set; } = "";     // sottocartella in StreamFolder (vuota = Name)
     public bool Audio { get; set; }              // solo audio
     public bool Transcribe { get; set; } = true;
-    public bool Chapters { get; set; }   // capitoli per argomento con Claude (servono i sottotitoli)
+    public bool Chapters { get; set; }   // capitoli per argomento (servono i sottotitoli)
     public bool Enabled { get; set; } = true;
     [JsonIgnore] public string Key => $"{Platform}:{Name}".ToLowerInvariant();
     [JsonIgnore] public string FolderName => Folder.Trim() == "" ? Name : Folder.Trim();
@@ -49,10 +49,15 @@ sealed class Settings
     public SpeechEngine TranscriptionEngine { get; set; } = SpeechEngine.Whisper;
     public string CohereLanguage { get; set; } = "en";
     public string WhisperModel { get; set; } = "large-v3-turbo";
-    // Capitoli: Claude Code in WSL, il prompt arriva sullo stdin (WslDistro vuota = la distribuzione predefinita)
+    public ChapterProvider ChapterProvider { get; set; }
+    public string ClaudeModel { get; set; } = "sonnet";
+    public string CodexModel { get; set; } = "";
+    public string OpenRouterModel { get; set; } = "";
+    public string ChapterApiModel { get; set; } = "";
+    public string ChapterApiEndpoint { get; set; } = "";
     public bool ManualChapters { get; set; }
     public string WslDistro { get; set; } = "";
-    public string ChaptersCommand { get; set; } = "claude -p --model sonnet --output-format json";
+    public string ChaptersCommand { get; set; } = ChapterTarget.DefaultClaude;
     public string Language { get; set; } = "auto";
 
     public bool OfferCopiedLinks { get; set; } = true;

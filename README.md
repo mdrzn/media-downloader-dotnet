@@ -1,10 +1,13 @@
-# ⬇️ Media Downloader
+# Media Downloader for .NET
+
+This repository keeps the Windows Forms edition and its 1.x releases. The [Blood edition](https://github.com/mdrzn/media-downloader) uses its own settings and queue.
 
 A small Windows tray app that downloads video and audio from YouTube, Twitch, Kick, SoundCloud and [hundreds of other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), follows streamers to grab their new VODs automatically, and generates subtitles locally with Whisper or Cohere Transcribe 2.
 
 ![Platform](https://img.shields.io/badge/platform-Windows_10%2F11-blue.svg)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)
-![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)
+![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)
+[![Release downloads](https://img.shields.io/github/downloads/mdrzn/media-downloader-dotnet/total?label=downloads&color=2ea44f)](https://github.com/mdrzn/media-downloader-dotnet/releases)
 
 <table>
 <tr>
@@ -18,7 +21,7 @@ A small Windows tray app that downloads video and audio from YouTube, Twitch, Ki
 - 📋 **Copy a link, get the file** — copy a YouTube, Twitch, Kick, SoundCloud (and more) link or a direct link to a media file, and a notification offers to download it. Or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd>: video or audio only, with or without subtitles.
 - 📺 **Follow streamers** — add Twitch and Kick channels and their new VODs are downloaded automatically once the stream has ended (never a half-finished recording), video or audio only, per channel.
 - 💬 **Subtitles** — Choose Whisper or [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0). You can use Cohere for English Twitch VODs and keep Whisper’s language detection for everything else. The app writes a Jellyfin-compatible SRT and can embed a subtitle track without re-encoding the video.
-- 📑 **Chapters by topic** — for VODs, [Claude Code](https://docs.anthropic.com/en/docs/claude-code) reads the transcript and splits the stream every time the topic changes ("FAA grounds every airline", "Jensen-gate continues"…), replacing Twitch's category chapters ("Just Chatting" for five hours). Optional, per channel; it never holds up a download.
+- 📑 **Chapters by topic** — choose Claude Code, Codex, OpenRouter or an OpenAI-compatible chat completions endpoint. Select a model in Settings → Chapters. Enable chapters per channel or for manual Twitch and Kick downloads.
 - 🎞️ **Ready for Jellyfin / Plex** — Twitch and Kick go to `<folder>\<streamer>\<date> - <title>.mp4`, subtitles as `<name>.en.srt`; everything else goes to a second folder. Video is always mp4 (plays everywhere, nothing re-encoded). Both folders and the file names are configurable.
 - ⚡ **Fast even on slow disks** — files are downloaded and processed in a working folder on a fast SSD, then moved to their final folder (an external or network drive, say) in a single copy.
 - 🧾 **Queue in the menu** — progress, speed and time left for every job; click one to cancel it. Recent files: click to show them in Explorer. The queue survives a restart.
@@ -29,15 +32,15 @@ A small Windows tray app that downloads video and audio from YouTube, Twitch, Ki
 
 ## 🚀 Install
 
-1. Download `MediaDownloader.exe` from the [latest release](https://github.com/mdrzn/media-downloader/releases/latest).
+1. Download `MediaDownloader.exe` from the [latest release](https://github.com/mdrzn/media-downloader-dotnet/releases/latest).
 2. Put it somewhere permanent, e.g. `%LOCALAPPDATA%\Programs\MediaDownloader\`, and run it. SmartScreen may warn about an unknown publisher (the app isn't code-signed): **More info → Run anyway**.
 3. Open **Settings…** from the tray icon and choose your folders.
 
 **Build it yourself** — needs the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
 ```powershell
-git clone https://github.com/mdrzn/media-downloader.git
-cd media-downloader
+git clone https://github.com/mdrzn/media-downloader-dotnet.git
+cd media-downloader-dotnet
 powershell -ExecutionPolicy Bypass -File app\build.ps1   # -> dist\MediaDownloader.exe
 ```
 
@@ -72,7 +75,7 @@ Everything is in **Settings**; the file behind it is `%APPDATA%\MediaDownloader\
 | Channels | checked every 30 minutes; automatic downloads wait if less than 20 GB are free |
 | Subtitles | on for video, off for audio; `large-v3-turbo`, language detected automatically, also embedded as a track |
 | Cookies file | optional `cookies.txt` for subscriber-only VODs and age-restricted videos |
-| Topic chapters | opt in per channel or for manual Twitch/Kick downloads in Settings → Channels; `wsl_distro` (empty = default WSL distribution) and `chapters_command` (`claude -p --model sonnet --output-format json`) in `config.json` |
+| Topic chapters | Choose a provider in Settings → Chapters, then opt in under Channels. |
 
 ### Local subtitles
 
@@ -92,9 +95,20 @@ A separate process reads 16 kHz audio in groups of up to eight clips, choosing q
 
 ### 📑 Topic chapters
 
-When you enable this option, Media Downloader groups the transcript into one line per minute and sends it to Claude Code through standard input. Claude returns the topic changes as JSON. The times are checked (increasing, within the video, first one at 0:00) and ffmpeg writes them into the video **in place of** the existing chapters, without re-encoding and keeping the subtitle track.
+In **Settings → Chapters**, select the provider and model. The settings for automatic downloads are in **Channels**. For an existing video with an SRT, choose **Add topic chapters to VODs** from the tray.
 
-It needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and logged in inside WSL (`claude -p "hi"` should answer in a WSL terminal). If WSL or Claude isn't available, the answer isn't valid, or it takes more than 5 minutes, the log gets a warning and the video is delivered without new chapters. Jellyfin picks up the new chapters when it rescans the file.
+<img src="docs/chapters.png" width="620" alt="Chapter provider and model settings">
+
+| Provider | Setup |
+| --- | --- |
+| Claude Code | Sign in inside WSL. Choose a model alias or leave it blank for the CLI default. Existing custom `chapters_command` overrides are preserved. |
+| Codex | Sign in inside WSL. The app runs `codex exec` with a read-only sandbox and an ephemeral session. |
+| OpenRouter | Enter your API key and choose **Load models** to browse the public catalog, or paste a model ID. Check pricing and context limits before processing a long VOD. |
+| Custom API | Set the complete chat completions URL and model ID. Use HTTPS for remote hosts. Local servers can use HTTP, for example `http://localhost:1234/v1/chat/completions`. |
+
+Windows Credential Manager stores each API key under its endpoint. The app sends timed transcript text to the provider when you request chapters. Audio and video remain on disk. A CLI may still use a cloud model. The default CLI is Claude Code and automatic chapters are off on new installs.
+
+The app checks the returned times and uses FFmpeg to replace the chapter track without re-encoding the video. A failed automatic chapter request leaves the downloaded video available. The timeout is five minutes.
 
 The tools live in `%LOCALAPPDATA%\MediaDownloader\tools` (yt-dlp, ffmpeg, speech engines and models); *Settings → Transcription* shows their versions and can update or reinstall them. The log is in `%APPDATA%\MediaDownloader\downloader.log`.
 

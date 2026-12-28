@@ -83,13 +83,14 @@ static class Runner
             var stderr = p.StandardError.ReadToEndAsync(ct);
             await p.StandardInput.WriteAsync(input.AsMemory(), ct);
             p.StandardInput.Close();
-            try { await p.WaitForExitAsync(ct); }
-            catch (OperationCanceledException)
-            {
-                try { p.Kill(true); } catch { }
-                throw;
-            }
+            await p.WaitForExitAsync(ct);
             return (p.ExitCode, await stdout, await stderr);
+        }
+        catch
+        {
+            // Cancellation can also interrupt a large write to stdin.
+            try { if (!p.HasExited) p.Kill(true); } catch { }
+            throw;
         }
         finally { lock (running) running.Remove(p); }
     }

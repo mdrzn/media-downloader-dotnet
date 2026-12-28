@@ -5,11 +5,20 @@ using MediaDownloader;
 
 if (args is ["--cohere-worker", ..]) return Cohere.Worker(args);
 Store.Demo = true; // never persist a test queue, history or configuration
+if (args is ["--preview", var dir]) { Preview.Check(dir); return 0; }
 CheckRouting();
 CheckAudio();
 CheckSubtitles();
+await ChapterTests.Run();
 Console.WriteLine("Routing, settings, PCM and SRT checks passed.");
 if (args is ["--gpu", var source]) await CheckGpu(source);
+else if (args is ["--components"]) await ChapterTests.Components();
+else if (args is ["--loopback", var endpoint, var video] && Uri.TryCreate(endpoint, UriKind.Absolute, out var u) && u.IsLoopback)
+{
+    Store.Settings = new Settings { ChapterProvider = ChapterProvider.CustomApi, ChapterApiEndpoint = endpoint, ChapterApiModel = "fixture" };
+    int count = await Chapters.Apply(video, Path.ChangeExtension(video, ".en.srt"), Path.GetDirectoryName(video)!, Console.WriteLine, default);
+    Require(count == 2, "Two chapters");
+}
 else if (args.Length != 0) throw new ArgumentException("Optional arguments: --gpu <short English MP4>");
 return 0;
 

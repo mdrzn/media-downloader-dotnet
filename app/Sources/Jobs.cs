@@ -376,7 +376,7 @@ sealed class JobQueue
         try
         {
             var n = await Chapters.Apply(video, srt, WorkRoot, x => Report(job, x), ct);
-            Log.Info($"Chapters: {n} chapters (claude) — {Path.GetFileName(video)}");
+            Log.Info($"Chapters: {n} chapters — {Path.GetFileName(video)}");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception e) { Log.Warn($"Chapters skipped for {Path.GetFileName(video)}: {e.Message}"); }
@@ -390,7 +390,7 @@ sealed class JobQueue
         var srt = Chapters.FindSrt(job.File) ?? throw new Exception(L("No subtitles next to the video: transcribe it first."));
         await Tools.EnsureBasics(x => Report(job, x), ct);
         var n = await Chapters.Apply(job.File, srt, WorkRoot, x => Report(job, x), ct);
-        Log.Info($"Chapters: {n} chapters (claude) — {Path.GetFileName(job.File)}");
+        Log.Info($"Chapters: {n} chapters — {Path.GetFileName(job.File)}");
         job.Progress = L("{0} chapters", n);
     }
 
