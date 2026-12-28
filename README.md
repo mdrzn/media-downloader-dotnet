@@ -1,10 +1,10 @@
 # ⬇️ Media Downloader
 
-A small Windows tray app that downloads video and audio from YouTube, Twitch, Kick, SoundCloud and [hundreds of other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), follows streamers to grab their new VODs automatically, and adds subtitles with Whisper — all on your own PC.
+A small Windows tray app that downloads video and audio from YouTube, Twitch, Kick, SoundCloud and [hundreds of other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), follows streamers to grab their new VODs automatically, and generates subtitles locally with Whisper or Cohere Transcribe 2.
 
 ![Platform](https://img.shields.io/badge/platform-Windows_10%2F11-blue.svg)
-![License](https://img.shields.io/badge/license-GPLv3-blue.svg)
-![Version](https://img.shields.io/badge/version-1.1.0-orange.svg)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)
+![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)
 
 <table>
 <tr>
@@ -17,12 +17,12 @@ A small Windows tray app that downloads video and audio from YouTube, Twitch, Ki
 
 - 📋 **Copy a link, get the file** — copy a YouTube, Twitch, Kick, SoundCloud (and more) link or a direct link to a media file, and a notification offers to download it. Or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd>: video or audio only, with or without subtitles.
 - 📺 **Follow streamers** — add Twitch and Kick channels and their new VODs are downloaded automatically once the stream has ended (never a half-finished recording), video or audio only, per channel.
-- 💬 **Subtitles with Whisper** — `large-v3-turbo` (or `large-v3`) runs locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on the GPU if you have an NVIDIA card: on an RTX 4070 Ti SUPER a 1.5-hour Twitch VOD (1080p60, 4 GB) was downloaded in under a minute and subtitled in about 2 minutes. You get an `.srt` next to the file and a subtitle track inside the video, in the spoken language, detected automatically.
+- 💬 **Subtitles** — Choose Whisper or [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0). You can use Cohere for English Twitch VODs and keep Whisper’s language detection for everything else. The app writes a Jellyfin-compatible SRT and can embed a subtitle track without re-encoding the video.
 - 📑 **Chapters by topic** — for VODs, [Claude Code](https://docs.anthropic.com/en/docs/claude-code) reads the transcript and splits the stream every time the topic changes ("FAA grounds every airline", "Jensen-gate continues"…), replacing Twitch's category chapters ("Just Chatting" for five hours). Optional, per channel; it never holds up a download.
 - 🎞️ **Ready for Jellyfin / Plex** — Twitch and Kick go to `<folder>\<streamer>\<date> - <title>.mp4`, subtitles as `<name>.en.srt`; everything else goes to a second folder. Video is always mp4 (plays everywhere, nothing re-encoded). Both folders and the file names are configurable.
 - ⚡ **Fast even on slow disks** — files are downloaded and processed in a working folder on a fast SSD, then moved to their final folder (an external or network drive, say) in a single copy.
 - 🧾 **Queue in the menu** — progress, speed and time left for every job; click one to cancel it. Recent files: click to show them in Explorer. The queue survives a restart.
-- 🛠️ **Zero setup** — yt-dlp and ffmpeg are downloaded the first time (about 200 MB) and yt-dlp updates itself daily, since sites change often. Whisper is only downloaded when you first ask for subtitles.
+- 🛠️ **Zero setup** — yt-dlp and ffmpeg are downloaded the first time (about 200 MB) and yt-dlp updates itself daily, since sites change often. The app downloads the selected speech model on first use.
 - 📦 **One file** — a single `.exe` with .NET included; no Python, no console windows. English and Italian.
 
 <img src="docs/states.png" width="600" alt="Tray icon: blue = ready, orange = downloading, purple = transcribing, gray = paused, red = last job failed">
@@ -72,26 +72,46 @@ Everything is in **Settings**; the file behind it is `%APPDATA%\MediaDownloader\
 | Channels | checked every 30 minutes; automatic downloads wait if less than 20 GB are free |
 | Subtitles | on for video, off for audio; `large-v3-turbo`, language detected automatically, also embedded as a track |
 | Cookies file | optional `cookies.txt` for subscriber-only VODs and age-restricted videos |
-| Topic chapters | on for followed channels with subtitles (and for Twitch/Kick VODs downloaded by hand); `wsl_distro` (empty = default WSL distribution) and `chapters_command` (`claude -p --model sonnet --output-format json`) in `config.json` |
+| Topic chapters | opt in per channel or for manual Twitch/Kick downloads in Settings → Channels; `wsl_distro` (empty = default WSL distribution) and `chapters_command` (`claude -p --model sonnet --output-format json`) in `config.json` |
+
+### Local subtitles
+
+**Settings → Transcription → Engine** lets you choose which model runs when subtitles are enabled. Existing installations keep their Whisper settings until you change the engine.
+
+| Setting | How it works |
+| --- | --- |
+| Whisper | Runs whisper.cpp with the selected model and language. Automatic language detection is available. |
+| Cohere 2B FP16 for Twitch | Uses Cohere for Twitch downloads, followed Twitch channels and local files named with a trailing Twitch ID like `[v1234].mp4`. Other sources use your Whisper settings. |
+| Cohere 2B FP16 for all files | Uses Cohere for every transcription, including local files with custom names. |
+
+Select the **Cohere language** explicitly. For example, English saves `video.en.srt` and tags the embedded track as `eng`. Cohere's automatic mode does not return the language code needed for this naming convention. Whisper has a separate language setting.
+
+Cohere requires an NVIDIA GPU with a CUDA 12 compatible driver. The first run downloads about 5.2 GB for the [FP16 model](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) and NVIDIA CUDA libraries. Media Downloader verifies SHA-256 checksums before installation. It calls the native Windows libraries directly. Python is unnecessary.
+
+A separate process reads 16 kHz audio in groups of up to eight clips, choosing quiet points for cuts and using word timestamps to build subtitle cues. The process releases its GPU memory when the job finishes or is cancelled. If CUDA fails, the app reports the error and keeps the downloaded media. You can switch to Whisper and retry from **Transcribe a file…**.
 
 ### 📑 Topic chapters
 
-After Whisper, while the file is still in the working folder, the transcript is condensed to one line per minute (`[H:MM:SS] what was said`) and sent to Claude Code on its standard input; Claude answers with the topic changes as JSON. The times are checked (increasing, within the video, first one at 0:00) and ffmpeg writes them into the video **in place of** the existing chapters, without re-encoding and keeping the subtitle track.
+When you enable this option, Media Downloader groups the transcript into one line per minute and sends it to Claude Code through standard input. Claude returns the topic changes as JSON. The times are checked (increasing, within the video, first one at 0:00) and ffmpeg writes them into the video **in place of** the existing chapters, without re-encoding and keeping the subtitle track.
 
 It needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and logged in inside WSL (`claude -p "hi"` should answer in a WSL terminal). If WSL or Claude isn't available, the answer isn't valid, or it takes more than 5 minutes, the log gets a warning and the video is delivered without new chapters. Jellyfin picks up the new chapters when it rescans the file.
 
-The tools live in `%LOCALAPPDATA%\MediaDownloader\tools` (yt-dlp, ffmpeg, whisper.cpp and the Whisper models); *Settings → Transcription* shows their versions and can update or reinstall them. The log is in `%APPDATA%\MediaDownloader\downloader.log`.
+The tools live in `%LOCALAPPDATA%\MediaDownloader\tools` (yt-dlp, ffmpeg, speech engines and models); *Settings → Transcription* shows their versions and can update or reinstall them. The log is in `%APPDATA%\MediaDownloader\downloader.log`.
+
+## Testing subtitles
+
+Run `dotnet run --project tests -c Release` on Windows with .NET 10 to check settings migration, routing, audio splits and cue timing. To test the installed CUDA runtime and FFmpeg, append `-- --gpu "C:\path\to\short-english-clip.mp4"`. Use a clip with speech. This test processes a temporary copy, checks the external SRT and embedded track, and exercises cancellation.
 
 ## 🐛 Troubleshooting
 
 - **A download fails** — the reason is in the notification and in *Open log*. Most of the time the site changed: *Settings → Transcription → Update yt-dlp now*. Subscriber-only or age-restricted content needs a cookies file.
-- **Subtitles fail with "Memory allocation failure" or a CUDA error** — Windows ran out of *committed* memory (RAM + page file), even if Task Manager shows free RAM. Look for a process with huge memory usage, and let Windows manage the page file size.
+- **CUDA or memory errors** — Check available GPU memory and driver compatibility. If Windows reports a memory allocation failure, also check committed memory and the page file.
 - **No new VODs** — a VOD is only downloaded after the stream has ended. *Channels → Check now* forces a check; the result is shown next to each channel.
-- **No GPU / not NVIDIA** — Whisper runs on the CPU instead: it works, just much slower; `large-v3-turbo` is the better choice there.
+- **No GPU / not NVIDIA** — Select Whisper to run on the CPU: it works, just much slower; `large-v3-turbo` is the better choice there.
 
 ## 🙏 Built on
 
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) (downloads), [FFmpeg](https://ffmpeg.org) ([yt-dlp builds](https://github.com/yt-dlp/FFmpeg-Builds)), [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and OpenAI's [Whisper](https://github.com/openai/whisper) models. They are downloaded from their official releases, not bundled.
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) (downloads), [FFmpeg](https://ffmpeg.org) ([yt-dlp builds](https://github.com/yt-dlp/FFmpeg-Builds)), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Whisper](https://github.com/openai/whisper), [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) and [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0). The app downloads these components as needed.
 
 Download only what you have the right to: respect each site's terms and the creators' rights.
 

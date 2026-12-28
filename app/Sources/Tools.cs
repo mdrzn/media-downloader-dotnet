@@ -2,13 +2,14 @@
 //   yt-dlp (download), ffmpeg/ffprobe (unione, estrazione audio, sottotitoli incorporati),
 //   whisper-cli di whisper.cpp + modello ggml (trascrizione; build CUDA se c'e' una GPU NVIDIA).
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace MediaDownloader;
 
-static class Tools
+static partial class Tools
 {
     public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaDownloader", "tools");
     public static string YtDlp => Path.Combine(Dir, "yt-dlp.exe");
@@ -122,12 +123,14 @@ static class Tools
         foreach (var f in new[] { YtDlp, FFmpeg, FFprobe }) if (File.Exists(f)) File.Delete(f);
         var w = Path.GetDirectoryName(WhisperCli)!;
         if (Directory.Exists(w)) Directory.Delete(w, true);
+        if (Directory.Exists(CohereDir)) Directory.Delete(CohereDir, true);
     }
 
-    static async Task Download(string url, string path, string label, Action<string> status, CancellationToken ct)
+    static async Task Download(string url, string path, string label, Action<string> status, CancellationToken ct, string? sha256 = null)
     {
         Log.Info($"Downloading {label} from {url}");
         var tmp = path + ".part";
+        using var hash = sha256 == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using (var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
         {
             response.EnsureSuccessStatusCode();
@@ -141,6 +144,7 @@ static class Tools
             while ((read = await input.ReadAsync(buffer, ct)) > 0)
             {
                 await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                hash?.AppendData(buffer, 0, read);
                 done += read;
                 if (DateTime.Now - last > TimeSpan.FromMilliseconds(500))
                 {
@@ -148,6 +152,11 @@ static class Tools
                     status(total > 0 ? L("Installing {0}: {1:0}% of {2}", label, done * 100.0 / total, Size(total)) : L("Installing {0}: {1}", label, Size(done)));
                 }
             }
+        }
+        if (hash != null && !Convert.ToHexStringLower(hash.GetHashAndReset()).Equals(sha256, StringComparison.Ordinal))
+        {
+            File.Delete(tmp);
+            throw new InvalidDataException(L("Checksum mismatch for {0}. Try again.", label));
         }
         File.Move(tmp, path, true);
         Log.Info($"Installed {label} ({Size(new FileInfo(path).Length)})");

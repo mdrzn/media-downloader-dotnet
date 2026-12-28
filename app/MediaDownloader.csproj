@@ -22,4 +22,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="MediaDownloader.Tests" />
+  </ItemGroup>
+
 </Project>

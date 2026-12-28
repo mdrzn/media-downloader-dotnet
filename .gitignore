@@ -1,6 +1,8 @@
 # Build (.NET)
 app/bin/
 app/obj/
+tests/bin/
+tests/obj/
 dist/
 
 # IDE / OS

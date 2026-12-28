@@ -12,6 +12,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length != 0 && args[0] == "--cohere-worker") return Cohere.Worker(args);
         string? command = null, docs = null;
         for (int i = 0; i < args.Length; i++)
         {

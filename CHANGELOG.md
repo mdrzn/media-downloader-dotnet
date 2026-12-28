@@ -5,6 +5,21 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-28
+
+### Added
+
+- Cohere Transcribe 2 FP16 on NVIDIA CUDA for Twitch VODs or all files. The engine runs in a separate process with up to eight clips per batch.
+- Independent Cohere and Whisper language settings, word-timed Cohere subtitles and engine names on embedded tracks.
+
+### Changed
+
+- Sending transcripts to Claude for automatic chapters now requires an explicit choice for manual Twitch/Kick downloads and new channels. Existing per-channel choices are preserved.
+
+### Fixed
+
+- A failed speech engine installation now follows the same recovery path as a failed transcription, so downloaded files can still reach their destination.
+
 ## [1.1.0] - 2026-11-15
 
 ### Added

@@ -1,4 +1,4 @@
-// L'app nella tray: link copiato o canale seguito -> download (yt-dlp) -> sottotitoli (Whisper).
+// L'app nella tray: link copiato o canale seguito -> download (yt-dlp) -> sottotitoli (Cohere o Whisper).
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -112,8 +112,8 @@ sealed class TrayApp : ApplicationContext
             Notify(L("Not a link"), url, true);
             return;
         }
-        // anche un VOD di Twitch/Kick scaricato a mano riceve i capitoli per argomento, se c'e' la trascrizione
-        queue.Add(new Job { Kind = JobKind.Download, Url = u.ToString(), Audio = audio, Transcribe = transcribe, Chapters = transcribe && !audio && JobQueue.IsStream(u.ToString()) });
+        // I capitoli richiedono un consenso separato per i link scaricati a mano.
+        queue.Add(new Job { Kind = JobKind.Download, Url = u.ToString(), Audio = audio, Transcribe = transcribe, Chapters = Store.Settings.ManualChapters && transcribe && !audio && JobQueue.IsStream(u.ToString()) });
     }
 
     public void AddTranscription(string file)

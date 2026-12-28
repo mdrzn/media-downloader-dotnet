@@ -1,4 +1,4 @@
-// Avvia gli strumenti esterni (yt-dlp, ffmpeg, whisper-cli) senza finestra, riga per riga, annullabili.
+// Avvia gli strumenti esterni (yt-dlp, ffmpeg, trascrizione) senza finestra, riga per riga, annullabili.
 using System.Diagnostics;
 using System.Text;
 
@@ -38,6 +38,7 @@ static class Runner
         DataReceivedEventHandler handler = (_, e) => { if (e.Data != null) onLine?.Invoke(e.Data); };
         p.OutputDataReceived += handler;
         p.ErrorDataReceived += handler;
+        ct.ThrowIfCancellationRequested();
         p.Start();
         lock (running) running.Add(p);
         p.StandardInput.Close();
@@ -48,7 +49,8 @@ static class Runner
             try { await p.WaitForExitAsync(ct); }
             catch (OperationCanceledException)
             {
-                try { p.Kill(true); } catch { }
+                // Kill è asincrono. Aspetta la chiusura prima che la coda elimini PCM e SRT parziali.
+                try { p.Kill(true); await p.WaitForExitAsync(CancellationToken.None); } catch { }
                 throw;
             }
             p.WaitForExit(); // svuota gli ultimi eventi di output

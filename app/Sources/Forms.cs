@@ -82,7 +82,7 @@ sealed class DownloadForm : Form
     readonly TextBox url = new();
     readonly RadioButton video = new() { Text = L("Video"), AutoSize = true, Checked = true };
     readonly RadioButton audio = new() { Text = L("Audio only"), AutoSize = true };
-    readonly CheckBox transcribe = new() { Text = L("Subtitles with Whisper"), AutoSize = true };
+    readonly CheckBox transcribe = new() { Text = L("Add subtitles"), AutoSize = true };
     readonly Label destination = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(520, 0), Margin = new Padding(0, 6, 0, 0) };
 
     public DownloadForm(string link, TrayApp app)
@@ -167,12 +167,19 @@ sealed class SettingsForm : Form
     readonly CheckBox startup = new() { Text = L("Start with Windows"), AutoSize = true };
     // canali
     readonly ListView list = new() { View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, Dock = DockStyle.Fill, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+    readonly CheckBox manualChapters = new()
+    {
+        Text = L("Send transcripts to Claude for chapters on manual Twitch and Kick downloads"),
+        AutoSize = true, MaximumSize = new Size(560, 0)
+    };
     readonly NumericUpDown interval = new() { Minimum = 5, Maximum = 1440, Width = 70 };
     readonly NumericUpDown minFree = new() { Minimum = 0, Maximum = 10000, Width = 70 };
     // trascrizione
     readonly CheckBox subsVideo = new() { Text = L("Video downloads"), AutoSize = true };
     readonly CheckBox subsAudio = new() { Text = L("Audio downloads"), AutoSize = true };
     readonly CheckBox embed = new() { Text = L("Also add the subtitles as a track inside the video (mkv/mp4, no re-encoding)"), AutoSize = true };
+    readonly ComboBox engine = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly ComboBox cohereLanguage = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ComboBox model = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ComboBox language = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly Label toolsStatus = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(0, 4, 0, 4) };
@@ -271,7 +278,7 @@ sealed class SettingsForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(Ui.Note(L("New VODs of these channels are downloaded automatically once the stream has ended, then transcribed if enabled. When you add a channel, its existing VODs are skipped.")));
-        list.Columns.Add(L("Platform"), 80);
+        list.Columns.Add(L("Platform"), 124);
         list.Columns.Add(L("Channel"), 160);
         list.Columns.Add(L("Download"), 110);
         list.Columns.Add(L("Last check"), 220);
@@ -291,6 +298,7 @@ sealed class SettingsForm : Form
         g.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
         Ui.Row(g, L("Check every"), interval, Ui.Label(L("minutes")));
         Ui.Row(g, L("Pause automatic downloads below"), minFree, Ui.Label(L("GB free on the disk")));
+        Ui.Full(g, manualChapters);
         root.Controls.Add(g);
 
         add.Click += (_, _) =>
@@ -334,17 +342,34 @@ sealed class SettingsForm : Form
     TabPage TranscriptionTab()
     {
         var g = Ui.Grid(2);
-        Ui.Full(g, Ui.Note(L("Subtitles are made on this PC with Whisper (whisper.cpp, on the GPU when there is an NVIDIA card): an .srt file next to the video, named for Jellyfin (video.en.srt). Whisper is downloaded the first time it's needed (about 1.1 GB, plus the model).")));
         Ui.Full(g, Ui.Heading(L("Add subtitles by default to")));
         Ui.Full(g, subsVideo);
         Ui.Full(g, subsAudio);
         Ui.Full(g, Ui.Note(L("Followed channels have their own setting in the Channels tab.")));
         Ui.Full(g, embed);
-        Ui.Full(g, Ui.Heading(L("Whisper")));
+        Ui.Full(g, Ui.Heading(L("Local transcription")));
+        engine.Items.AddRange(["Whisper", L("Cohere 2B FP16 for Twitch · Whisper for other files"), L("Cohere 2B FP16 for all files")]);
+        Ui.Row(g, L("Engine"), engine);
+        foreach (var code in Cohere.Languages)
+        {
+            var name = new System.Globalization.CultureInfo(code).NativeName;
+            cohereLanguage.Items.Add($"{name} ({code})");
+        }
+        Ui.Row(g, L("Cohere language"), cohereLanguage);
         model.Items.AddRange([L("large-v3-turbo — fast, about 1.6 GB"), L("large-v3 — most accurate, slower, about 3 GB")]);
-        Ui.Row(g, L("Model"), model);
+        Ui.Row(g, L("Whisper model"), model);
         foreach (var l in languages) language.Items.Add(l == "auto" ? L("detect automatically") : l);
-        Ui.Row(g, L("Language"), language);
+        Ui.Row(g, L("Whisper language"), language);
+        var note = Ui.Note("");
+        Ui.Full(g, note);
+        engine.SelectedIndexChanged += (_, _) =>
+        {
+            cohereLanguage.Enabled = engine.SelectedIndex != (int)SpeechEngine.Whisper;
+            model.Enabled = language.Enabled = engine.SelectedIndex != (int)SpeechEngine.Cohere;
+            note.Text = cohereLanguage.Enabled
+                ? L("Cohere uses NVIDIA CUDA and downloads about 5.2 GB on first use. Choose the spoken language for Jellyfin filenames such as video.en.srt.")
+                : L("Whisper detects the language automatically by default and saves the SRT next to the file.");
+        };
         Ui.Full(g, Ui.Heading(L("Tools")));
         Ui.Full(g, toolsStatus);
         var reinstall = new Button { Text = L("Reinstall tools"), AutoSize = true };
@@ -355,7 +380,7 @@ sealed class SettingsForm : Form
         update.Click += async (_, _) => { update.Enabled = false; await Tools.UpdateYtDlp(force: true); if (!IsDisposed) { update.Enabled = true; await ShowToolsStatus(); } };
         reinstall.Click += async (_, _) =>
         {
-            if (MessageBox.Show(this, L("Delete yt-dlp, ffmpeg and Whisper and download them again? (Models are kept.)"), Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, L("Reinstall download and transcription tools? Models are kept."), Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             reinstall.Enabled = false;
             try
             {
@@ -374,8 +399,8 @@ sealed class SettingsForm : Form
         if (IsDisposed) return;
         string Mark(bool ok) => ok ? "✓" : "—";
         toolsStatus.Text = string.Join("\n",
-            $"{Mark(v != "")} yt-dlp {v}",
-            $"{Mark(File.Exists(Tools.FFmpeg))} ffmpeg",
+            $"{Mark(v != "")} yt-dlp {v}    {Mark(File.Exists(Tools.FFmpeg))} ffmpeg",
+            $"{Mark(Tools.CohereReady)} {Tools.CohereName}    {Mark(Tools.HasNvidiaGpu)} NVIDIA CUDA",
             $"{Mark(File.Exists(Tools.WhisperCli))} Whisper (whisper.cpp{(Tools.HasNvidiaGpu ? ", CUDA" : ", CPU")})",
             string.Join("   ", Tools.Models.Select(m => $"{Mark(File.Exists(Tools.Model(m)))} {m}")),
             L("Installed in {0}", Tools.Dir));
@@ -443,11 +468,14 @@ sealed class SettingsForm : Form
         hotkey.Enabled = hotkeyOn.Checked;
         notify.Checked = s.NotifySuccess;
         startup.Checked = AutoStart.Enabled;
+        manualChapters.Checked = s.ManualChapters;
         interval.Value = Math.Clamp(s.CheckMinutes, 5, 1440);
         minFree.Value = Math.Clamp(s.MinFreeGb, 0, 10000);
         subsVideo.Checked = s.TranscribeVideo;
         subsAudio.Checked = s.TranscribeAudio;
         embed.Checked = s.EmbedSubtitles;
+        engine.SelectedIndex = Enum.IsDefined(s.TranscriptionEngine) ? (int)s.TranscriptionEngine : 0;
+        cohereLanguage.SelectedIndex = Math.Max(0, Array.IndexOf(Cohere.Languages, s.CohereLanguage));
         model.SelectedIndex = Math.Max(0, Array.IndexOf(Tools.Models, s.WhisperModel));
         language.SelectedIndex = Math.Max(0, Array.IndexOf(languages, s.Language));
         RefreshList();
@@ -463,6 +491,13 @@ sealed class SettingsForm : Form
                 box.Focus();
                 return false;
             }
+        if (engine.SelectedIndex != (int)SpeechEngine.Whisper && !Tools.HasNvidiaGpu)
+        {
+            tabs.SelectedIndex = 2;
+            MessageBox.Show(this, L("Cohere requires an NVIDIA GPU and a CUDA 12 driver. Choose Whisper in Settings to use another device."), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            engine.Focus();
+            return false;
+        }
         var s = Store.Settings;
         s.StreamFolder = streamFolder.Text.Trim();
         s.OtherFolder = otherFolder.Text.Trim();
@@ -476,11 +511,14 @@ sealed class SettingsForm : Form
         s.OfferCopiedLinks = offerLinks.Checked;
         s.Hotkey = hotkeyOn.Checked ? hotkey.Text : "";
         s.NotifySuccess = notify.Checked;
+        s.ManualChapters = manualChapters.Checked;
         s.CheckMinutes = (int)interval.Value;
         s.MinFreeGb = (int)minFree.Value;
         s.TranscribeVideo = subsVideo.Checked;
         s.TranscribeAudio = subsAudio.Checked;
         s.EmbedSubtitles = embed.Checked;
+        s.TranscriptionEngine = (SpeechEngine)engine.SelectedIndex;
+        s.CohereLanguage = Cohere.Languages[Math.Max(0, cohereLanguage.SelectedIndex)];
         s.WhisperModel = Tools.Models[Math.Max(0, model.SelectedIndex)];
         s.Language = languages[Math.Max(0, language.SelectedIndex)];
         s.Channels = channels.Select(c => c.Clone()).ToList();
@@ -499,8 +537,8 @@ sealed class ChannelForm : Form
     readonly TextBox name = new(), folder = new();
     readonly RadioButton video = new() { Text = L("Video"), AutoSize = true, Checked = true };
     readonly RadioButton audio = new() { Text = L("Audio only"), AutoSize = true };
-    readonly CheckBox transcribe = new() { Text = L("Subtitles with Whisper"), AutoSize = true, Checked = true };
-    readonly CheckBox chapters = new() { Text = L("Topic chapters with Claude (replace Twitch's category chapters)"), AutoSize = true, Checked = true };
+    readonly CheckBox transcribe = new() { Text = L("Add subtitles"), AutoSize = true, Checked = true };
+    readonly CheckBox chapters = new() { Text = L("Send the transcript to Claude to replace the video chapters"), AutoSize = true };
     readonly CheckBox enabled = new() { Text = L("Check this channel"), AutoSize = true, Checked = true };
     readonly Label error = new() { AutoSize = true, ForeColor = Ui.Bad };
     public Channel? Result;
@@ -547,7 +585,7 @@ sealed class ChannelForm : Form
         audio.Checked = c?.Audio ?? false;
         video.Checked = !audio.Checked;
         transcribe.Checked = c?.Transcribe ?? true;
-        chapters.Checked = c?.Chapters ?? true;
+        chapters.Checked = c?.Chapters ?? false;
         chapters.Enabled = transcribe.Checked; // i capitoli nascono dalla trascrizione
         transcribe.CheckedChanged += (_, _) => chapters.Enabled = transcribe.Checked;
         enabled.Checked = c?.Enabled ?? true;

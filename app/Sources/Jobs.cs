@@ -1,6 +1,6 @@
-// Coda dei lavori: download (yt-dlp) e trascrizioni (whisper-cli). Download in parallelo fino al limite
+// Coda dei lavori: download (yt-dlp) e trascrizioni (Cohere o Whisper). Download in parallelo fino al limite
 // impostato, trascrizioni una alla volta (la GPU e' una). La coda sopravvive a un riavvio.
-// Tutto avviene nella cartella di lavoro (un disco veloce): download, correzioni di ffmpeg, Whisper,
+// Tutto avviene nella cartella di lavoro (un disco veloce): download, correzioni di ffmpeg, trascrizione,
 // traccia sottotitoli. Nella cartella finale (magari un disco USB lento) il file arriva con una sola copia.
 using System.Globalization;
 using System.Text.Json.Serialization;
@@ -18,6 +18,7 @@ sealed class Job
     public string Url { get; set; } = "";            // download
     public bool Audio { get; set; }
     public bool Transcribe { get; set; }
+    public bool? TwitchVod { get; set; } // resta disponibile dopo il passaggio dal download alla trascrizione
     public bool Chapters { get; set; }               // capitoli per argomento dopo la trascrizione
     public string? ChannelKey { get; set; }          // VOD di un canale seguito
     public string? ChannelFolder { get; set; }
@@ -258,9 +259,13 @@ sealed class JobQueue
         Log.Info($"Downloaded {file}");
         if (job.Transcribe)
         {
-            // il file resta nella cartella di lavoro: Whisper e la traccia sottotitoli lavorano li', poi si sposta
+            // il file resta nella cartella di lavoro: il modello e la traccia sottotitoli lavorano li', poi si sposta
             job.File = job.Destination;
-            Add(new Job { Kind = JobKind.Transcribe, File = file, Title = job.Title, WorkDir = job.WorkDir, Destination = job.Destination, Chapters = job.Chapters && !job.Audio });
+            Add(new Job
+            {
+                Kind = JobKind.Transcribe, TwitchVod = Cohere.IsTwitch(job), File = file, Title = job.Title,
+                WorkDir = job.WorkDir, Destination = job.Destination, Chapters = job.Chapters && !job.Audio
+            });
             job.WorkDir = null; // ora e' della trascrizione: non va cancellata alla fine del download
         }
         else
@@ -271,45 +276,41 @@ sealed class JobQueue
     }
 
     // ------------------------------------------------------------ trascrizione
-    async Task RunTranscription(Job job)
+    internal async Task RunTranscription(Job job)
     {
         var s = Store.Settings;
         var ct = job.Cancel!.Token;
         if (!File.Exists(job.File)) throw new Exception(L("File not found: {0}", job.File));
-        await Tools.EnsureBasics(x => Report(job, x), ct);
-        await Tools.EnsureWhisper(s.WhisperModel, x => Report(job, x), ct);
-
-        // 1. audio mono a 16 kHz, il formato di Whisper
+        var useCohere = Cohere.UseFor(job, s.TranscriptionEngine);
+        var language = useCohere ? s.CohereLanguage : s.Language;
+        var model = s.WhisperModel;
+        var engine = useCohere ? "Cohere Transcribe 2" : "Whisper";
         var temp = WorkRoot;
-        Directory.CreateDirectory(temp);
-        var wav = Path.Combine(temp, $"{job.Id:N}.wav");
         var srtBase = Path.Combine(temp, $"{job.Id:N}");
+        var audio = srtBase + (useCohere ? ".pcm" : ".wav");
         try
         {
+            await Tools.EnsureBasics(x => Report(job, x), ct);
+            if (useCohere)
+            {
+                if (!Cohere.Languages.Contains(language)) throw new InvalidDataException(L("Choose a supported language for Cohere."));
+                await Tools.EnsureCohere(x => Report(job, x), ct);
+            }
+            else await Tools.EnsureWhisper(model, x => Report(job, x), ct);
+
+            // 1. Audio mono 16 kHz, senza intestazione WAV nel worker di Cohere.
+            Directory.CreateDirectory(temp);
             Report(job, L("Extracting audio…"), 0);
-            var (code, lines) = await Runner.Capture(Tools.FFmpeg, ["-nostdin", "-y", "-loglevel", "error", "-i", job.File, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav], ct);
+            var (code, lines) = await Runner.Capture(Tools.FFmpeg, ["-nostdin", "-y", "-loglevel", "error", "-i", job.File,
+                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", useCohere ? "s16le" : "wav", audio], ct);
             if (code != 0) throw new Exception(L("ffmpeg couldn't read the audio: {0}", lines.LastOrDefault() ?? code.ToString()));
 
-            // 2. Whisper: sottotitoli .srt, lingua riconosciuta da sola
-            string language = s.Language == "auto" ? "" : s.Language;
-            Report(job, L("Transcribing…"), 0);
-            var langRe = new Regex(@"auto-detected language: (\w+)");
-            var progRe = new Regex(@"progress\s*=\s*(\d+)%");
-            var tail = new Queue<string>(); // ultime righe di whisper-cli, per capire un errore
-            code = await Runner.Run(Tools.WhisperCli,
-                ["-m", Tools.Model(s.WhisperModel), "-f", wav, "-l", s.Language, "-osrt", "-of", srtBase, "-pp", "-t", Math.Min(8, Environment.ProcessorCount).ToString()],
-                line =>
-                {
-                    lock (tail) { tail.Enqueue(line); if (tail.Count > 12) tail.Dequeue(); }
-                    if (langRe.Match(line) is { Success: true } m) language = m.Groups[1].Value;
-                    if (progRe.Match(line) is { Success: true } p) Report(job, L("Transcribing… {0}%", p.Groups[1].Value), double.Parse(p.Groups[1].Value));
-                }, ct);
-            if (code != 0 || !File.Exists(srtBase + ".srt"))
-            {
-                Log.Error($"whisper-cli exit {code}:\n  " + string.Join("\n  ", tail));
-                var reason = tail.LastOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase) || l.Contains("failed", StringComparison.OrdinalIgnoreCase));
-                throw new Exception(L("Whisper failed (exit code {0})", code) + (reason != null ? ": " + reason.Trim() : ""));
-            }
+            // 2. Il worker scrive nel percorso temporaneo. Solo un risultato completo può sostituire l'SRT.
+            Report(job, engine + " · " + L("Transcribing…"), 0);
+            if (useCohere)
+                await Cohere.Transcribe(audio, language, percent => Report(job, engine + " · " + L("Transcribing… {0}%", percent), percent), ct);
+            else language = await Whisper(job, audio, srtBase, model, language, ct);
+            ct.ThrowIfCancellationRequested();
 
             // 3. .srt accanto al file, col codice della lingua come lo vuole Jellyfin: "video.en.srt"
             var baseName = Path.Combine(Path.GetDirectoryName(job.File)!, Path.GetFileNameWithoutExtension(job.File));
@@ -322,7 +323,7 @@ sealed class JobQueue
             if (s.EmbedSubtitles && ext is ".mkv" or ".mp4" or ".m4v" or ".mov")
             {
                 Report(job, L("Adding the subtitle track…"), 100);
-                await Embed(job.File, srt, language, ct);
+                await Embed(job.File, srt, language, engine, ct);
             }
             // 5. capitoli per argomento, sul file ancora nella cartella di lavoro; se falliscono il video va avanti
             if (job.Chapters) await TryChapters(job, job.File, srt, ct);
@@ -342,9 +343,32 @@ sealed class JobQueue
         }
         finally
         {
-            try { File.Delete(wav); } catch { }
+            try { File.Delete(audio); } catch { }
             try { File.Delete(srtBase + ".srt"); } catch { }
         }
+    }
+
+    async Task<string> Whisper(Job job, string wav, string srtBase, string model, string requestedLanguage, CancellationToken ct)
+    {
+        string language = requestedLanguage == "auto" ? "" : requestedLanguage;
+        var langRe = new Regex(@"auto-detected language: (\w+)");
+        var progRe = new Regex(@"progress\s*=\s*(\d+)%");
+        var tail = new Queue<string>(); // ultime righe di whisper-cli, per capire un errore
+        var code = await Runner.Run(Tools.WhisperCli,
+            ["-m", Tools.Model(model), "-f", wav, "-l", requestedLanguage, "-osrt", "-of", srtBase, "-pp", "-t", Math.Min(8, Environment.ProcessorCount).ToString()],
+            line =>
+            {
+                lock (tail) { tail.Enqueue(line); if (tail.Count > 12) tail.Dequeue(); }
+                if (langRe.Match(line) is { Success: true } m) language = m.Groups[1].Value;
+                if (progRe.Match(line) is { Success: true } p) Report(job, L("Transcribing… {0}%", p.Groups[1].Value), double.Parse(p.Groups[1].Value));
+            }, ct);
+        if (code != 0 || !File.Exists(srtBase + ".srt"))
+        {
+            Log.Error($"whisper-cli exit {code}:\n  " + string.Join("\n  ", tail));
+            var reason = tail.LastOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase) || l.Contains("failed", StringComparison.OrdinalIgnoreCase));
+            throw new Exception(L("Whisper failed (exit code {0})", code) + (reason != null ? ": " + reason.Trim() : ""));
+        }
+        return language;
     }
 
     async Task TryChapters(Job job, string video, string srt, CancellationToken ct)
@@ -370,7 +394,7 @@ sealed class JobQueue
         job.Progress = L("{0} chapters", n);
     }
 
-    static async Task Embed(string video, string srt, string language, CancellationToken ct)
+    static async Task Embed(string video, string srt, string language, string engine, CancellationToken ct)
     {
         // la nuova traccia viene dopo tutte quelle del file (video, audio, capitoli…): indice assoluto, perche'
         // contare solo i sottotitoli sbaglia quando la traccia dei capitoli dell'mp4 risulta anch'essa testo
@@ -381,7 +405,7 @@ sealed class JobQueue
         var args = new List<string> { "-nostdin", "-y", "-loglevel", "error", "-i", video, "-i", srt, "-map", "0", "-map", "1", "-c", "copy",
                                       "-c:s", ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase) ? "srt" : "mov_text" };
         if (Iso639_2(language) is string iso) args.AddRange([$"-metadata:s:{index}", $"language={iso}"]);
-        args.AddRange([$"-metadata:s:{index}", "title=Whisper", tmp]);
+        args.AddRange([$"-metadata:s:{index}", $"title={engine}", $"-metadata:s:{index}", $"handler_name={engine}", tmp]);
         var (code, lines) = await Runner.Capture(Tools.FFmpeg, args, ct);
         if (code != 0)
         {
