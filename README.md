@@ -1,4 +1,4 @@
-# Media Downloader for .NET
+# Media Downloader for .NET <a href="https://github.com/mdrzn/media-downloader-dotnet/releases"><img align="right" height="20" src="https://img.shields.io/github/downloads/mdrzn/media-downloader-dotnet/total?label=downloads&amp;color=2ea44f" alt="Release downloads"></a>
 
 This repository keeps the Windows Forms edition and its 1.x releases. The [Blood edition](https://github.com/mdrzn/media-downloader) uses its own settings and queue.
 
@@ -7,7 +7,6 @@ A small Windows tray app that downloads video and audio from YouTube, Twitch, Ki
 ![Platform](https://img.shields.io/badge/platform-Windows_10%2F11-blue.svg)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)
 ![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)
-[![Release downloads](https://img.shields.io/github/downloads/mdrzn/media-downloader-dotnet/total?label=downloads&color=2ea44f)](https://github.com/mdrzn/media-downloader-dotnet/releases)
 
 <table>
 <tr>
