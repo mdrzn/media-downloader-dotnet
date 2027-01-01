@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2027-01-01
+
+- Retry only the affected Cohere clips when a decode reaches its token limit, repeats itself or exceeds the model's input length.
+- Save completed clips locally and reuse them when retrying the same audio in the same language.
+- Report the timestamp of a clip that still fails after splitting. Preserve the existing SRT until the replacement is complete.
+
 ## [1.3.0] - 2026-12-28
 
 - Choose Claude Code, Codex, OpenRouter or a compatible HTTP API for topic chapters in Settings.

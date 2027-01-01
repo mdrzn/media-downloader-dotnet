@@ -104,32 +104,47 @@ internal sealed class CohereNative : IDisposable
         catch { Dispose(); throw; }
     }
 
-    public void Process(float[][] clips, int[] lengths, long[] offsets, int count, SubtitleWriter output)
+    public ClipResult[] Process(SpeechClip[] clips)
     {
+        int count = clips.Length;
         var samples = new nint[count];
+        var lengths = new int[count];
         for (int i = 0; i < count; i++)
-            samples[i] = Marshal.UnsafeAddrOfPinnedArrayElement(clips[i], 0);
-        // I buffer vengono allocati pinned una sola volta dal lettore PCM.
+        {
+            samples[i] = Marshal.UnsafeAddrOfPinnedArrayElement(clips[i].Samples, clips[i].Start);
+            lengths[i] = clips[i].Length;
+        }
         var rc = transcribe_run_batch(session, samples, lengths, count, in options);
         GC.KeepAlive(clips);
         Check(rc);
         if (transcribe_batch_n_results(session) != count) throw new InvalidDataException("Incomplete CUDA batch");
+        var results = new ClipResult[count];
         for (int i = 0; i < count; i++)
         {
-            Check(transcribe_batch_status(session, i));
+            int status = transcribe_batch_status(session, i);
+            if (CohereRecovery.CanSplit(status))
+            {
+                results[i] = new ClipResult(status, []);
+                continue;
+            }
+            Check(status);
             int words = transcribe_batch_n_words(session, i);
+            long offset = clips[i].OffsetMs;
             if (words < 0 || (words == 0 && !string.IsNullOrWhiteSpace(Text(transcribe_batch_full_text(session, i)))))
-                throw new InvalidDataException($"Missing word timestamps at {offsets[i]} ms");
+                throw new InvalidDataException($"Missing word timestamps at {offset} ms");
             long end = lengths[i] / 16;
+            var copy = new TimedWord[words];
             for (int j = 0; j < words; j++)
             {
                 transcribe_word_init(out var word);
                 Check(transcribe_batch_get_word(session, i, j, ref word));
                 if (word.Start < 0 || word.End < 0) throw new InvalidDataException("Invalid word timestamp");
-                output.Add(offsets[i] + Math.Min(word.Start, end - 1),
-                           offsets[i] + Math.Min(word.End, end), Text(word.Text).Trim());
+                copy[j] = new TimedWord(offset + Math.Min(word.Start, end - 1),
+                    offset + Math.Min(word.End, end), Text(word.Text).Trim());
             }
+            results[i] = new ClipResult(0, copy);
         }
+        return results;
     }
 
     public void Dispose()

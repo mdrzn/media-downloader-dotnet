@@ -6,7 +6,7 @@ A small Windows tray app that downloads video and audio from YouTube, Twitch, Ki
 
 ![Platform](https://img.shields.io/badge/platform-Windows_10%2F11-blue.svg)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)
-![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)
+![Version](https://img.shields.io/badge/version-1.3.1-orange.svg)
 
 <table>
 <tr>
@@ -90,7 +90,11 @@ Select the **Cohere language** explicitly. For example, English saves `video.en.
 
 Cohere requires an NVIDIA GPU with a CUDA 12 compatible driver. The first run downloads about 5.2 GB for the [FP16 model](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) and NVIDIA CUDA libraries. Media Downloader verifies SHA-256 checksums before installation. It calls the native Windows libraries directly. Python is unnecessary.
 
-A separate process reads 16 kHz audio in groups of up to eight clips, choosing quiet points for cuts and using word timestamps to build subtitle cues. The process releases its GPU memory when the job finishes or is cancelled. If CUDA fails, the app reports the error and keeps the downloaded media. You can switch to Whisper and retry from **Transcribe a file…**.
+A separate process reads 16 kHz audio in groups of up to eight clips, choosing quiet points for cuts and using word timestamps to build subtitle cues. The process releases its GPU memory when the job finishes or is cancelled. If Cohere runs out of tokens or repeats itself, Media Downloader cuts just the affected clip into shorter pieces and tries those pieces again. The rest of the batch stays intact. If the clip still fails, the error shows its position in the recording.
+
+**Resuming a long video.** Use **Transcribe a file…** on the saved video with the same Cohere language and work folder. Media Downloader extracts the audio again, identifies it by its contents and reuses completed clips. A new SRT appears next to the video only when the full transcript is ready.
+
+Progress files contain words and timestamps. They stay locally in `.cohere-resume` under the work folder after a failure or cancellation and are removed after success. To discard saved progress, close the app and remove the relevant checkpoint folder. The downloaded video and existing SRT are separate.
 
 ### 📑 Topic chapters
 

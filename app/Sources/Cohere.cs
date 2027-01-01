@@ -32,30 +32,34 @@ static class Cohere
     {
         try
         {
-            if (args.Length != 3 || !args[1].EndsWith(".pcm", StringComparison.OrdinalIgnoreCase) || !Languages.Contains(args[2]))
+            if (args.Length is not (3 or 4) || !args[1].EndsWith(".pcm", StringComparison.OrdinalIgnoreCase) || !Languages.Contains(args[2]))
                 throw new ArgumentException("Expected 16 kHz mono PCM and a supported language");
+            if (args.Length == 4 && !Regex.IsMatch(args[3], @"\Av1-[0-9.]+-2b-f16-[a-z]{2}-[0-9A-F]{64}\z"))
+                throw new ArgumentException("Invalid checkpoint key");
+            string? folder = args.Length == 4 ? CohereRecovery.Folder(args[1], args[3]) : null;
             using var audio = File.OpenRead(args[1]);
             if (audio.Length < 640 || audio.Length % 2 != 0) throw new InvalidDataException("Invalid or empty PCM");
             var outputPath = Path.ChangeExtension(args[1], ".srt");
             using var model = new CohereNative(args[2]);
+            var recovery = new CohereRecovery(model.Process, message => Console.Error.WriteLine("MD_RECOVERY " + message));
             using var stream = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write);
             using var writer = new StreamWriter(stream, new UTF8Encoding(false));
             var subtitles = new SubtitleWriter(writer, audio.Length / 32);
             const int batchSize = 8;
             var clips = Enumerable.Range(0, batchSize).Select(_ => GC.AllocateArray<float>(480000, pinned: true)).ToArray();
-            var lengths = new int[batchSize];
-            var offsets = new long[batchSize];
+            var batch = new SpeechClip[batchSize];
             var pcm = new short[480000];
             while (audio.Position < audio.Length)
             {
                 int count = 0;
                 while (count < batchSize && audio.Position < audio.Length)
                 {
-                    offsets[count] = audio.Position / 32;
-                    lengths[count] = ReadClip(audio, pcm, clips[count]);
+                    long offset = audio.Position / 32;
+                    int length = ReadClip(audio, pcm, clips[count]);
+                    batch[count] = new SpeechClip(clips[count], 0, length, offset);
                     count++;
                 }
-                model.Process(clips, lengths, offsets, count, subtitles);
+                recovery.Process(batch[..count], subtitles, folder);
                 Console.Error.WriteLine($"MD_PROGRESS {audio.Position * 100 / audio.Length}");
             }
             subtitles.Finish();
@@ -91,12 +95,13 @@ static class Cohere
         return n;
     }
 
-    internal static async Task Transcribe(string pcm, string language, Action<int> progress, CancellationToken ct)
+    internal static async Task<string> Transcribe(string pcm, string language, Action<int> progress, CancellationToken ct)
     {
         string? failure = null, backend = null;
         var tail = new Queue<string>();
         var exe = Environment.ProcessPath!;
-        var args = new List<string> { "--cohere-worker", pcm, language };
+        var key = await CohereRecovery.Key(pcm, language, ct);
+        var args = new List<string> { "--cohere-worker", pcm, language, key };
         if (Path.GetFileName(exe).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
             args.Insert(0, Environment.GetCommandLineArgs()[0]);
         int code = await Runner.Run(exe, args, line =>
@@ -105,6 +110,7 @@ static class Cohere
             {
                 if (line.StartsWith("MD_BACKEND ")) backend = line[11..];
                 else if (line.StartsWith("MD_PROGRESS ") && int.TryParse(line[12..], out int percent)) progress(percent);
+                else if (line.StartsWith("MD_RECOVERY ")) Log.Info("Cohere: " + line[12..]);
                 else if (line.StartsWith("MD_ERROR ")) failure = line[9..];
                 else { tail.Enqueue(line); if (tail.Count > 10) tail.Dequeue(); }
             }
@@ -112,9 +118,10 @@ static class Cohere
         if (code != 0 || backend == null || !File.Exists(Path.ChangeExtension(pcm, ".srt")))
         {
             Log.Error($"Cohere exit {code}, {failure}\n  " + string.Join("\n  ", tail));
-            throw new InvalidOperationException(L("Cohere failed on CUDA. Check the driver and available GPU memory. {0}", failure ?? $"Exit {code}"));
+            throw new InvalidOperationException(L("Cohere transcription failed. {0}", failure ?? $"Exit {code}"));
         }
         Log.Info($"{Tools.CohereName}, {backend}, batch 8, {language}");
+        return CohereRecovery.Folder(pcm, key);
     }
 }
 

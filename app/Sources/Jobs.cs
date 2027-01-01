@@ -307,8 +307,11 @@ sealed class JobQueue
 
             // 2. Il worker scrive nel percorso temporaneo. Solo un risultato completo può sostituire l'SRT.
             Report(job, engine + " · " + L("Transcribing…"), 0);
+            string? checkpoint = null;
+            // A hard stop can leave the temporary writer behind. Only clear this job GUID, never the sidecar.
+            if (useCohere) File.Delete(srtBase + ".srt");
             if (useCohere)
-                await Cohere.Transcribe(audio, language, percent => Report(job, engine + " · " + L("Transcribing… {0}%", percent), percent), ct);
+                checkpoint = await Cohere.Transcribe(audio, language, percent => Report(job, engine + " · " + L("Transcribing… {0}%", percent), percent), ct);
             else language = await Whisper(job, audio, srtBase, model, language, ct);
             ct.ThrowIfCancellationRequested();
 
@@ -329,6 +332,7 @@ sealed class JobQueue
             if (job.Chapters) await TryChapters(job, job.File, srt, ct);
             job.File = await MoveToDestination(job, job.File, ct);
             Store.AddHistory(job.Title != "" ? job.Title : Path.GetFileNameWithoutExtension(job.File), job.File, true);
+            if (checkpoint != null) CohereRecovery.Clear(checkpoint);
         }
         catch when (!closing && job.Destination != null && File.Exists(job.File))
         {

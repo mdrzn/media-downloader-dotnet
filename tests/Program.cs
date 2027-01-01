@@ -9,6 +9,7 @@ if (args is ["--preview", var dir]) { Preview.Check(dir); return 0; }
 CheckRouting();
 CheckAudio();
 CheckSubtitles();
+await CohereRecoveryTests.Run();
 await ChapterTests.Run();
 Console.WriteLine("Routing, settings, PCM and SRT checks passed.");
 if (args is ["--gpu", var source]) await CheckGpu(source);
